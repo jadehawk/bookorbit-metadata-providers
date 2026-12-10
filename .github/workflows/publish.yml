@@ -7,6 +7,12 @@ name: Publish provider image
 on:
   push:
     tags: ["*-v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing provider release tag (e.g. romanceio-v0.1.1)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -19,25 +25,32 @@ jobs:
       provider: ${{ steps.release.outputs.provider }}
       version: ${{ steps.release.outputs.version }}
       image: ${{ steps.release.outputs.image }}
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - name: Read the provider and version from the tag
         id: release
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
           OWNER: ${{ github.repository_owner }}
         run: |
+          if [[ ! "$TAG" =~ ^[a-z0-9-]+-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::invalid provider release tag"; exit 1
+          fi
           provider="${TAG%%-v*}"
           version="${TAG#*-v}"
           case "$version" in
             *[!0-9.]* | "" ) echo "::error::tag $TAG is not <provider>-v<major.minor.patch>"; exit 1 ;;
           esac
           {
+            echo "tag=$TAG"
             echo "provider=$provider"
             echo "version=$version"
             echo "image=ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/$provider-provider"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
 
       - name: Check the provider exists
         env:
@@ -57,6 +70,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
